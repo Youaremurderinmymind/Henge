@@ -1,5 +1,6 @@
 import SwiftUI
 import Security
+import WebKit
 
 /// The user's Anthropic API key, kept in the Keychain on this device only.
 enum ClaudeKey {
@@ -56,6 +57,19 @@ final class ClaudeChat: ObservableObject {
     including using macOS and the apps on it. Keep answers short enough to read on a phone, and answer in \
     the language the user writes in.
     """
+
+    /// claude.ai, for when there is no API key: it signs in with the user's own Claude account.
+    /// Kept here so the page and its conversation survive closing and reopening the panel.
+    lazy var web: WKWebView = {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default() // keeps the sign-in between launches
+        config.applicationNameForUserAgent = "Version/18.0 Mobile/15E148 Safari/604.1"
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.allowsBackForwardNavigationGestures = true
+        view.isOpaque = false
+        view.load(URLRequest(url: URL(string: "https://claude.ai/new")!))
+        return view
+    }()
 
     @Published private(set) var lines: [Line] = []
     @Published private(set) var busy = false
@@ -154,20 +168,26 @@ struct ClaudeChatView: View {
     @State private var draft = ""
     @AppStorage("henge.claude.attachScreen") private var attachScreen = true
     @State private var hasKey = ClaudeKey.value != nil
-    @State private var keyDraft = ""
+    @State private var copying = false
+    @State private var copied = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if hasKey { conversation } else { keyForm }
+                if hasKey { conversation } else { ClaudeWebView(web: chat.web) }
             }
             .background(Desk.page)
             .navigationTitle("Claude")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if hasKey && !chat.lines.isEmpty {
-                        Button("New Chat") { chat.clear() }.disabled(chat.busy)
+                    if hasKey {
+                        if !chat.lines.isEmpty { Button("New Chat") { chat.clear() }.disabled(chat.busy) }
+                    } else {
+                        Button { copyScreen() } label: {
+                            Label(copied ? "Copied" : "Copy Screen", systemImage: copied ? "checkmark" : "macwindow")
+                        }
+                        .disabled(copying)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
@@ -215,28 +235,6 @@ struct ClaudeChatView: View {
         }
     }
 
-    private var keyForm: some View {
-        Form {
-            Section {
-                SecureField("sk-ant-…", text: $keyDraft)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Save Key") {
-                    ClaudeKey.save(keyDraft)
-                    keyDraft = ""
-                    hasKey = ClaudeKey.value != nil
-                }
-                .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-            } header: {
-                Text("Anthropic API key")
-            } footer: {
-                Text("Create a key at console.anthropic.com › API Keys. It is kept in this device's Keychain and sent only to api.anthropic.com. Usage is billed to your Anthropic account.")
-            }
-            .listRowBackground(Desk.card)
-        }
-        .scrollContentBackground(.hidden)
-    }
-
     private func bubble(_ line: ClaudeChat.Line) -> some View {
         HStack {
             if line.role == .user { Spacer(minLength: 40) }
@@ -252,6 +250,20 @@ struct ClaudeChatView: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(line.role == .user ? Desk.raised : Desk.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             if line.role != .user { Spacer(minLength: 40) }
+        }
+    }
+
+    /// Puts a picture of the Mac's screen on the clipboard, to paste into claude.ai's message box.
+    private func copyScreen() {
+        copying = true
+        Task {
+            if let data = await captureScreen(), let image = UIImage(data: data) {
+                UIPasteboard.general.image = image
+                copied = true
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                copied = false
+            }
+            copying = false
         }
     }
 
@@ -290,10 +302,32 @@ struct ClaudeSettingsSection: View {
                 }
                 .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            Text("The ✦ button on a running Mac's controls opens a chat with Claude (\(ClaudeChat.model)). Create a key at console.anthropic.com › API Keys. It stays in this device's Keychain and is sent only to api.anthropic.com.")
+            Text("The ✦ button on a running Mac's controls opens Claude. Without a key it opens claude.ai, where you sign in with your own Claude account; Copy Screen puts the Mac's screen on the clipboard to paste into a message. With an API key from console.anthropic.com › API Keys it opens a built-in chat (\(ClaudeChat.model)) that can include the screen by itself, billed to your API account. The key stays in this device's Keychain and is sent only to api.anthropic.com.")
                 .font(.footnote).foregroundStyle(.secondary)
         } header: {
             Text("Claude")
+        }
+    }
+}
+
+/// claude.ai in the panel. Links that would open a new window open in it instead.
+struct ClaudeWebView: UIViewRepresentable {
+    let web: WKWebView
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        web.uiDelegate = context.coordinator
+        return web
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKUIDelegate {
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if navigationAction.targetFrame == nil { webView.load(navigationAction.request) }
+            return nil
         }
     }
 }
