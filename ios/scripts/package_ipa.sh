@@ -13,6 +13,21 @@ OUT="${HENGE_IPA_OUT:-$HOME/Desktop/Henge.ipa}" # HENGE_IPA_OUT: somewhere else 
 [ "$TROLLSTORE" = true ] && OUT="$HOME/Desktop/Henge.tipa"
 [ -d "$IOS/deps/StikJIT.xcframework" ] || "$IOS/scripts/fetch_deps.sh"
 cd "$IOS"
+# Some Xcode releases (27.1 on GitHub's runners) ship an iPhoneOS SDK whose NSURL.h imports a
+# Foundation header the SDK lacks. Use another installed Xcode whose SDK is whole, if there is one.
+sdk_whole() { [ -f "$1/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSURLHandle.h" ]; }
+CURRENT_XCODE="$(xcode-select -p | sed 's#/Contents/Developer$##')"
+if ! sdk_whole "$CURRENT_XCODE"; then
+    echo "==> $CURRENT_XCODE's iPhoneOS SDK lacks Foundation/NSURLHandle.h; looking for another Xcode"
+    ls -d /Applications/Xcode*.app 2>/dev/null || true
+    for x in $(ls -dr /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null); do
+        if [ "$x" != "$CURRENT_XCODE" ] && sdk_whole "$x"; then
+            export DEVELOPER_DIR="$x/Contents/Developer"
+            echo "==> building with $x"
+            break
+        fi
+    done
+fi
 xcodegen generate >/dev/null
 DD="$IOS/build/DerivedData"
 mkdir -p "$IOS/build"
