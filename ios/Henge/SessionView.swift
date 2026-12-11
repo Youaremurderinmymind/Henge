@@ -31,6 +31,8 @@ struct SessionView: View {
     @State private var typing = false
     @State private var zoomed = false
     @State private var showDetails = false
+    @State private var showClaude = false
+    @StateObject private var claude = ClaudeChat()
     @State private var controlsHidden = false
     @State private var showRevealHint = false
     @State private var pointerRefused = false
@@ -165,6 +167,15 @@ struct SessionView: View {
         .statusBarHidden(zoomed || Device.isPad)
         .persistentSystemOverlays(.hidden)
         .sheet(isPresented: $showDetails) { details }
+        .sheet(isPresented: $showClaude) {
+            ClaudeChatView(chat: claude) { [aspect = mac.aspect] in
+                await Task.detached(priority: .userInitiated) { () -> Data? in
+                    let width = 1280
+                    guard let image = MacPreview.capture(width: width, height: Int(CGFloat(width) / aspect)) else { return nil }
+                    return UIImage(cgImage: image).jpegData(compressionQuality: 0.8)
+                }.value
+            }
+        }
         .confirmationDialog("Shut down \(mac.name)?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Shut Down", role: .destructive) { finish() }
         } message: {
@@ -190,6 +201,9 @@ struct SessionView: View {
         .onChange(of: showDetails) { showing in
             if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll() }
         }
+        .onChange(of: showClaude) { showing in
+            if showing { typing = false; HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll() }
+        }
         .onChange(of: confirmStop) { showing in
             if showing { HardwareKeys.releaseAll(); StickyKeys.shared.releaseAll() }
         }
@@ -212,7 +226,7 @@ struct SessionView: View {
     }
 
     /// When there is something of the app's to point at, iPadOS gets its own pointer back.
-    private var pointerNeeded: Bool { state == 2 || showDetails || confirmStop || error != nil }
+    private var pointerNeeded: Bool { state == 2 || showDetails || showClaude || confirmStop || error != nil }
 
     // MARK: Layout
 
@@ -295,6 +309,8 @@ struct SessionView: View {
                 pasteTool
                 Spacer()
                 tool("plus.magnifyingglass", "Zoom in") { zoomed = true }
+                Spacer()
+                tool("sparkles", "Claude") { showClaude = true }
                 Spacer()
                 tool("info.circle", "Details") { showDetails = true }
                 Spacer()
@@ -388,6 +404,7 @@ struct SessionView: View {
             tool("keyboard", "Keyboard", tint: .white) { typing.toggle() }
             pasteTool
             tool(zoomed ? "minus.magnifyingglass" : "plus.magnifyingglass", zoomed ? "Zoom out" : "Zoom in", tint: zoomed ? Desk.accentLight : .white) { zoomed.toggle() }
+            tool("sparkles", "Claude", tint: .white) { showClaude = true }
             tool("info.circle", "Details", tint: .white) { showDetails = true }
             Rectangle().fill(Color.white.opacity(0.3)).frame(width: 1, height: 22).padding(.horizontal, 4)
             tool("power", "Shut down", tint: Desk.bad) { stopTapped() }

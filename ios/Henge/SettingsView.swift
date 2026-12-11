@@ -136,6 +136,8 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Desk.card)
+                ClaudeSettingsSection()
+                    .listRowBackground(Desk.card)
                 Section("Appearance") {
                     Picker("Appearance", selection: $appearance) {
                         ForEach(DeskAppearance.allCases) { Text($0.title).tag($0) }
