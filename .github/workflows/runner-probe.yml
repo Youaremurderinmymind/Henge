@@ -1,11 +1,9 @@
 name: Runner probe
 on:
-  workflow_dispatch: {}
-  push: {}
+  workflow_dispatch:
 jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Say hi
-        run: echo "hosted runner alive: $(uname -a)"
+      - run: uname -a
