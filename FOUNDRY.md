@@ -16,7 +16,13 @@ install it — with no Mac.
 
 ## What is inside
 
-- **Claude tab** (first tab) — the Claude Code terminal.
+- **Malt tab** (first tab) — the coding agent that talks to any AI provider (OpenAI, Claude, Gemini,
+  DeepSeek, OpenRouter, Groq, xAI, Mistral, Qwen, local Ollama/LM Studio, or any OpenAI-compatible
+  server). Give it a prompt; it streams replies and runs Foundry's own build tools — `build`,
+  `run_command`, `read_file`, `write_file`, `edit_file`, `github_download`, `download` — in an
+  agent loop (up to 40 rounds), the same tools the Claude tab's MCP server gives Claude Code.
+  Keys live in the device Keychain; providers are edited in the gear on the tab.
+- **Claude tab** — the Claude Code terminal (bring your own `claude`).
 - **Dev mode** (on by default) — runs compilers and build tools inside the app.
 - **Linux machines** — small Linux VMs for tools that need Linux.
 - **Engine** — the Henge engine (JIT, memory, devices). See
