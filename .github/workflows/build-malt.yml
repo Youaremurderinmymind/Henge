@@ -1,0 +1,99 @@
+# .github/workflows/build-malt.yml
+#
+# Builds an unsigned Foundry Malt IPA (Foundry + the Malt multi-provider coding agent) on a
+# GitHub-hosted macOS runner, no Mac needed. Same pipeline as upstream build-henge.yml: the
+# Husk prebuilt pieces are built once, then the engine and the app, then packaged.
+#
+# Run it from the Actions tab: "Build Foundry Malt IPA" > Run workflow. On a public repo this
+# is free (public repos get unlimited minutes on hosted runners, including macOS).
+
+name: Build Foundry Malt IPA
+
+on:
+  workflow_dispatch: {}
+  push:
+    tags: ["v*"]
+
+env:
+  HUSK: ${{ github.workspace }}/Husk
+  IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+        with:
+          path: Henge
+
+      - name: Check out Husk (prebuilt iOS deps)
+        uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: Husk
+
+      - name: Cache Husk's sources and prebuilt iOS pieces
+        uses: actions/cache@v4
+        with:
+          path: |
+            Husk/third_party/build
+            Husk/build
+          key: husk-ios-arm64-${{ hashFiles('Husk/scripts/build_ios.sh', 'Husk/scripts/fetch_sources.sh') }}
+
+      - name: Install build tools
+        run: |
+          set -euxo pipefail
+          brew install xcodegen meson ninja pkg-config
+          rustup target add aarch64-apple-ios || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            rustup target add aarch64-apple-ios
+          }
+
+      - name: Fetch Husk's third-party sources
+        working-directory: Husk
+        run: bash scripts/fetch_sources.sh
+
+      - name: Build the iOS libraries Henge needs
+        working-directory: Husk
+        run: bash scripts/build_ios.sh libffi glib libslirp
+
+      - name: Build Husk's on-device pairing library
+        working-directory: Husk
+        run: bash scripts/build_rppairing_ios.sh
+
+      - name: Copy prebuilt deps into the app tree
+        working-directory: Henge
+        run: zsh ios/scripts/fetch_deps.sh
+
+      - name: Build the restore stack (libirecovery, usbmuxd, idevicerestore)
+        working-directory: Henge
+        run: zsh tools/build_ios_restore.sh
+
+      - name: Build the engine
+        working-directory: Henge
+        run: make ios-lib
+
+      - name: Package FoundryMalt.ipa
+        working-directory: Henge
+        run: zsh ios/scripts/package_ipa.sh
+
+      - name: Upload FoundryMalt.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoundryMalt-ipa-${{ github.sha }}
+          path: /Users/runner/Desktop/FoundryMalt.ipa
+          if-no-files-found: error
+
+      - name: Package FoundryMalt.tipa (TrollStore)
+        working-directory: Henge
+        run: zsh ios/scripts/package_ipa.sh --trollstore
+
+      - name: Upload FoundryMalt.tipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoundryMalt-tipa-${{ github.sha }}
+          path: /Users/runner/Desktop/FoundryMalt.tipa
+          if-no-files-found: error
