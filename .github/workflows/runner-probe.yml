@@ -1,9 +1,0 @@
-name: Runner probe
-on:
-  workflow_dispatch:
-jobs:
-  probe:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: uname -a
