@@ -1,9 +1,0 @@
-name: Mac runner probe
-on:
-  workflow_dispatch:
-jobs:
-  probe:
-    runs-on: macos-latest
-    timeout-minutes: 5
-    steps:
-      - run: sw_vers
